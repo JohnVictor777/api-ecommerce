@@ -162,3 +162,5 @@ app.MapGet("/health", () => new { status = "OK" });
 
 app.Run();
 #endregion
+
+public partial class Program { }

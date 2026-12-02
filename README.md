@@ -80,30 +80,20 @@ O projeto usa `dotenv.net` para carregar um arquivo `.env` local (não versionad
 
 ## Testes Automatizados
 
-O projeto possui estrutura dedicada de testes unitários organizada por domínio, utilizando:
+[![CI](https://github.com/JohnVictor777/api-ecommerce/actions/workflows/ci.yml/badge.svg)](https://github.com/JohnVictor777/api-ecommerce/actions/workflows/ci.yml)
 
-| Ferramenta | Papel |
-|---|---|
-| **xUnit** | Framework de testes |
-| **Moq** | Mocking de dependências |
-| **Microsoft.NET.Test.Sdk** | Suporte à execução dos testes |
+| Tipo | Ferramentas | O que cobre |
+|---|---|---|
+| **Unitários** | xUnit, Moq, EF Core InMemory | Regras dos services de cada Feature (`Test.Auth`, `Test.Pedidos`, etc.) |
+| **Integração** | xUnit, `WebApplicationFactory`, Testcontainers (SQL Server) | Requisições HTTP reais contra a API, com migrations aplicadas em um SQL Server em contêiner: cadastro, login, 401/403 e permissões de Admin |
 
-Features com estrutura de testes criada:
-
-✔ Auth  
-✔ Carrinhos  
-✔ Pagamentos  
-✔ Pedidos  
-✔ Produtos  
-✔ Usuários  
-
-Executar todos os testes:
+Executar todos os testes (os de integração precisam do Docker em execução):
 
 ```bash
-dotnet test
+dotnet test src/ApiEcommerce/ApiEcommerce.sln
 ```
 
-> A organização por Feature (`Test.Auth`, `Test.Pedidos`, etc.) facilita manutenção, escalabilidade e rastreabilidade das regras de negócio testadas.
+O GitHub Actions (`.github/workflows/ci.yml`) roda o build e todos os testes a cada push na `main` e em cada pull request.
 
 ---
 
