@@ -197,9 +197,3 @@ O projeto está preparado para deploy em PaaS usando o [Dockerfile](https://www.
 ## Desenvolvido por
 
 **John Victor do E. Santo**
-
-```
-
-<FollowUp label="Quer iniciar o projeto Angular na branch feat/frontend-angular agora?" query="Como criar a branch feat/frontend-angular e estruturar os serviços e o interceptor JWT em Angular para consumir a API em [https://api-ecommerce-bhkb.onrender.com](https://api-ecommerce-bhkb.onrender.com)?"/>
-
-```
