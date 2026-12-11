@@ -2,7 +2,9 @@ using ApiEcommerce.Features.Api.Pagamentos.DTOs.Create;
 using ApiEcommerce.Features.Api.Pagamentos.DTOs.Response;
 using ApiEcommerce.Features.Api.Pagamentos.DTOs.Update;
 using ApiEcommerce.Features.Api.Pagamentos.Services;
-using ApiEcommerce.Models;
+using ApiEcommerce.Shared;
+using ApiEcommerce.Shared.Extensions;
+using ApiEcommerce.Shared.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,16 +23,19 @@ namespace ApiEcommerce.Controllers
         }
 
         [HttpGet]
-        public async Task<ActionResult<List<PagamentoResponseDTO>>> Get()
+        public async Task<ActionResult<PagedResult<PagamentoResponseDTO>>> Get(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
         {
-            var pagamentos = await _service.GetAll();
+            Guid? filtroUsuario = User.IsAdmin() ? null : User.GetRequiredUserId();
+            var pagamentos = await _service.GetAll(filtroUsuario, page, pageSize);
             return Ok(pagamentos);
         }
 
         [HttpGet("{id}")]
         public async Task<ActionResult<PagamentoResponseDTO>> GetById(Guid id)
         {
-            var pagamento = await _service.GetById(id);
+            var pagamento = await _service.GetById(id, User.GetRequiredUserId(), User.IsAdmin());
             if (pagamento == null)
                 return NotFound();
 
@@ -40,10 +45,11 @@ namespace ApiEcommerce.Controllers
         [HttpPost]
         public async Task<ActionResult<PagamentoResponseDTO>> Create([FromBody] PagamentoCreateDTO dto)
         {
-            var created = await _service.Create(dto);
+            var created = await _service.Create(User.GetRequiredUserId(), User.IsAdmin(), dto);
             return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
+        [Authorize(Roles = Roles.Admin)]
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(Guid id, [FromBody] PagamentoUpdateDTO dto)
         {
@@ -54,6 +60,7 @@ namespace ApiEcommerce.Controllers
             return NoContent();
         }
 
+        [Authorize(Roles = Roles.Admin)]
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(Guid id)
         {

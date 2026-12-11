@@ -1,17 +1,12 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
-using ApiEcommerce.Repositories;
-using Microsoft.EntityFrameworkCore;
-using ApiEcommerce.Models;
 using ApiEcommerce.Features.Api.Carrinhos.DTOs.Update;
-using ApiEcommerce.Shared.Exceptions;
-using ApiEcommerce.Features.Api.Carrinhos.Services;
 using ApiEcommerce.Features.Api.Carrinhos.Repositories;
+using ApiEcommerce.Features.Api.Carrinhos.Services;
 using ApiEcommerce.Features.Api.Produtos.Repositories;
-
+using ApiEcommerce.Features.Api.Usuarios.Repositories;
+using ApiEcommerce.Models;
+using ApiEcommerce.Shared.Exceptions;
+using ApiEcommerce.Shared.Models;
 
 namespace ApiEcommerce.Services
 {
@@ -19,121 +14,152 @@ namespace ApiEcommerce.Services
     {
         private readonly ICarrinhoRepository _repository;
         private readonly IProdutoRepository _produtoRepository;
+        private readonly IUsuarioRepository _usuarioRepository;
 
-        public CarrinhoService(ICarrinhoRepository repository, IProdutoRepository produtoRepository)
+        public CarrinhoService(
+            ICarrinhoRepository repository,
+            IProdutoRepository produtoRepository,
+            IUsuarioRepository usuarioRepository)
         {
             _repository = repository;
             _produtoRepository = produtoRepository;
+            _usuarioRepository = usuarioRepository;
         }
 
-        public async Task<List<CarrinhoResponseDTO>> GetAll()
+        public async Task<PagedResult<CarrinhoResponseDTO>> GetAll(Guid? usuarioId = null, int page = 1, int pageSize = 20)
         {
-            var carrinhos = await _repository.GetAll();
+            var (normalizedPage, normalizedSize) = PagedResult<CarrinhoResponseDTO>.Normalize(page, pageSize);
+            var (carrinhos, totalCount) = await _repository.GetAll(normalizedPage, normalizedSize, usuarioId);
 
-            return carrinhos.Select(c => new CarrinhoResponseDTO
+            return new PagedResult<CarrinhoResponseDTO>
             {
-                Id = c.Id,
-                UsuarioId = c.UsuarioId,
-                Itens = c.Itens.Select(i => new ItemCarrinhoResponseDTO
-                {
-                    ProdutoNome = i.Produto?.Nome ?? "Produto removido",
-                    Quantidade = i.Quantidade,
-                    PrecoUnitario = i.PrecoUnitario,
-                    ValorTotal = i.Quantidade * i.PrecoUnitario
-                }).ToList(),
-                Total = c.Itens.Sum(i => i.Quantidade * i.PrecoUnitario)
-            }).ToList();
+                Items = carrinhos.Select(c => ToDTO(c)).ToList(),
+                Page = normalizedPage,
+                PageSize = normalizedSize,
+                TotalCount = totalCount
+            };
         }
 
-        public async Task<CarrinhoResponseDTO> GetById(Guid id)
+        public async Task<CarrinhoResponseDTO> GetById(Guid id, Guid currentUserId, bool isAdmin)
         {
             var carrinho = await _repository.GetById(id);
             if (carrinho == null)
                 throw new NotFoundException("Carrinho não encontrado");
 
-            return new CarrinhoResponseDTO
-            {
-                Id = carrinho.Id,
-                UsuarioId = carrinho.UsuarioId,
-                Itens = carrinho.Itens.Select(i => new ItemCarrinhoResponseDTO
-                {
-                    ProdutoNome = i.Produto?.Nome ?? "Produto removido",
-                    Quantidade = i.Quantidade,
-                    PrecoUnitario = i.PrecoUnitario,
-                    ValorTotal = i.Quantidade * i.PrecoUnitario
-                }).ToList(),
-                Total = carrinho.Itens.Sum(i => i.Quantidade * i.PrecoUnitario)
-            };
+            GarantirAcesso(carrinho, currentUserId, isAdmin);
+
+            return ToDTO(carrinho);
         }
 
-        public async Task Create(CarrinhoCreateDTO dto)
+        public async Task<CarrinhoResponseDTO> Create(Guid usuarioId, CarrinhoCreateDTO dto)
         {
+            var usuario = await _usuarioRepository.GetById(usuarioId);
+            if (usuario == null)
+                throw new NotFoundException("Usuário não encontrado");
+
+            var existente = await _repository.GetByUsuarioId(usuarioId);
+            if (existente != null)
+                throw new ValidationException("O usuário já possui um carrinho ativo.");
+
+            var carrinhoId = Guid.NewGuid();
+            var (itens, nomesProdutos) = await MontarItensValidados(
+                carrinhoId,
+                dto.Itens.Select(i => (i.ProdutoId, i.Quantidade)));
+
             var carrinho = new Carrinho
             {
-                Id = Guid.NewGuid(),
-                UsuarioId = dto.UsuarioId,
-                Itens = new List<ItemCarrinho>()
+                Id = carrinhoId,
+                UsuarioId = usuarioId,
+                Itens = itens
             };
 
-            foreach (var itemDto in dto.Itens)
-            {
-                var produto = await _produtoRepository.GetById(itemDto.ProdutoId);
-
-                if (produto == null)
-                    throw new NotFoundException("Produto não encontrado");
-
-                carrinho.Itens.Add(new ItemCarrinho
-                {
-                    Id = Guid.NewGuid(),
-                    ProdutoId = produto.Id,
-                    Quantidade = itemDto.Quantidade,
-                    PrecoUnitario = produto.Preco,
-                    CarrinhoId = carrinho.Id
-                });
-            }
-
             await _repository.Add(carrinho);
+
+            return ToDTO(carrinho, nomesProdutos);
         }
 
-        public async Task Update(Guid id, CarrinhoUpdateDTO dto)
+        public async Task Update(Guid id, Guid currentUserId, bool isAdmin, CarrinhoUpdateDTO dto)
         {
             var carrinho = await _repository.GetById(id, asNoTracking: false);
-
             if (carrinho == null)
                 throw new NotFoundException("Carrinho não encontrado");
 
-            var novosItens = new List<ItemCarrinho>();
+            GarantirAcesso(carrinho, currentUserId, isAdmin);
 
-            foreach (var itemDto in dto.Itens)
-            {
-                var produto = await _produtoRepository.GetById(itemDto.ProdutoId);
+            var (itens, _) = await MontarItensValidados(
+                carrinho.Id,
+                dto.Itens.Select(i => (i.ProdutoId, i.Quantidade)));
 
-                if (produto == null)
-                    throw new NotFoundException("Produto não encontrado");
-
-                novosItens.Add(new ItemCarrinho
-                {
-                    Id = Guid.NewGuid(),
-                    ProdutoId = itemDto.ProdutoId,
-                    Quantidade = itemDto.Quantidade,
-                    PrecoUnitario = produto.Preco,
-                    CarrinhoId = carrinho.Id
-                });
-            }
-
-            carrinho.Itens = novosItens;
+            carrinho.Itens = itens;
 
             await _repository.Update(carrinho);
         }
 
-
-        public async Task Delete(Guid id)
+        public async Task Delete(Guid id, Guid currentUserId, bool isAdmin)
         {
             var carrinho = await _repository.GetById(id, asNoTracking: true);
             if (carrinho == null)
                 throw new NotFoundException("Carrinho não encontrado");
 
+            GarantirAcesso(carrinho, currentUserId, isAdmin);
+
             await _repository.Delete(id);
         }
+
+        private async Task<(List<ItemCarrinho> Itens, Dictionary<Guid, string> NomesProdutos)> MontarItensValidados(
+            Guid carrinhoId,
+            IEnumerable<(Guid ProdutoId, int Quantidade)> itensEntrada)
+        {
+            var itensAgrupados = itensEntrada
+                .GroupBy(i => i.ProdutoId)
+                .Select(g => (ProdutoId: g.Key, Quantidade: g.Sum(x => x.Quantidade)));
+
+            var itens = new List<ItemCarrinho>();
+            var nomesProdutos = new Dictionary<Guid, string>();
+
+            foreach (var (produtoId, quantidade) in itensAgrupados)
+            {
+                var produto = await _produtoRepository.GetById(produtoId);
+                if (produto == null)
+                    throw new NotFoundException("Produto não encontrado");
+
+                if (produto.Estoque < quantidade)
+                    throw new ValidationException($"Estoque insuficiente para o produto '{produto.Nome}'. Disponível: {produto.Estoque}.");
+
+                nomesProdutos[produto.Id] = produto.Nome;
+
+                itens.Add(new ItemCarrinho
+                {
+                    Id = Guid.NewGuid(),
+                    ProdutoId = produto.Id,
+                    Quantidade = quantidade,
+                    PrecoUnitario = produto.Preco,
+                    CarrinhoId = carrinhoId
+                });
+            }
+
+            return (itens, nomesProdutos);
+        }
+
+        private static void GarantirAcesso(Carrinho carrinho, Guid currentUserId, bool isAdmin)
+        {
+            if (!isAdmin && carrinho.UsuarioId != currentUserId)
+                throw new ForbiddenException("Você não tem permissão para acessar este carrinho.");
+        }
+
+        private static CarrinhoResponseDTO ToDTO(Carrinho c, IReadOnlyDictionary<Guid, string>? nomesProdutos = null) => new()
+        {
+            Id = c.Id,
+            UsuarioId = c.UsuarioId,
+            Itens = c.Itens.Select(i => new ItemCarrinhoResponseDTO
+            {
+                ProdutoNome = i.Produto?.Nome
+                    ?? (nomesProdutos != null && nomesProdutos.TryGetValue(i.ProdutoId, out var nome) ? nome : "Produto removido"),
+                Quantidade = i.Quantidade,
+                PrecoUnitario = i.PrecoUnitario,
+                ValorTotal = i.Quantidade * i.PrecoUnitario
+            }).ToList(),
+            Total = c.Itens.Sum(i => i.Quantidade * i.PrecoUnitario)
+        };
     }
 }

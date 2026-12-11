@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using static ApiEcommerce.Models.Enum;
 
 namespace ApiEcommerce.Models
@@ -9,6 +5,8 @@ namespace ApiEcommerce.Models
     public class Pedido
     {
         public Guid Id { get; set; }
+        public Guid UsuarioId { get; set; }
+        public Usuario Usuario { get; set; } = null!;
         public DateTime DataPedido { get; set; }
         public decimal Total { get; set; }
 

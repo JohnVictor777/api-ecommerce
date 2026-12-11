@@ -1,15 +1,17 @@
 services:
   db:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: sqlserver_db
+    image: postgres:17-alpine
+    container_name: postgres_db_dev
     environment:
-      - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD}
-      - MSSQL_PID=Developer
+      - POSTGRES_DB=${POSTGRES_DB:-api_ecommerce}
+      - POSTGRES_USER=${POSTGRES_USER:?Defina POSTGRES_USER no arquivo .env}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
     ports:
-      - "1433:1433"
+      - "5432:5432"
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB:-api_ecommerce}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -21,7 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: api_ecommerce
+    container_name: api_ecommerce_dev
     depends_on:
       db:
         condition: service_healthy
@@ -29,19 +31,25 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
-      - ConnectionStrings__DefaultConnection=Server=db;Database=ApiEcommerce;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;
-      - Jwt__Key=${JWT_KEY}
-      - Jwt__Issuer=ApiEcommerce
-      - Jwt__Audience=ApiEcommerce
-      - Jwt__ExpireMinutes=60
-      - Admin__Email=${ADMIN_EMAIL:-}
-      - Admin__Senha=${ADMIN_SENHA:-}
+      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-api_ecommerce};Username=${POSTGRES_USER:?Defina POSTGRES_USER no arquivo .env};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env};
+      - Jwt__Key=${Jwt__Key:-${JWT_KEY:?Defina Jwt__Key no arquivo .env}}
+      - Jwt__Issuer=${Jwt__Issuer:-${JWT_ISSUER:-ApiEcommerce}}
+      - Jwt__Audience=${Jwt__Audience:-${JWT_AUDIENCE:-ApiEcommerce}}
+      - Jwt__ExpireMinutes=${Jwt__ExpireMinutes:-${JWT_EXPIRE_MINUTES:-60}}
+      - Admin__Email=${Admin__Email:-${ADMIN_EMAIL:-}}
+      - Admin__Password=${Admin__Password:-${ADMIN_PASSWORD:-}}
+      - Cors__AllowedOrigins=${Cors__AllowedOrigins:-*}
     ports:
       - "5000:8080"
+    volumes:
+      - api_logs_dev:/app/logs
     networks:
       - ecommerce-network
+
+volumes:
+  postgres_data_dev:
+  api_logs_dev:
 
 networks:
   ecommerce-network:
     driver: bridge
-

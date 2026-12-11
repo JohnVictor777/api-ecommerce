@@ -1,14 +1,10 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.Models;
 
 namespace ApiEcommerce.Features.Api.Pedidos.Repositories
 {
     public interface IPedidoRepository
     {
-        Task<List<Pedido>> GetAll();
+        Task<(List<Pedido> Items, int TotalCount)> GetAll(int page = 1, int pageSize = 20, Guid? usuarioId = null);
         Task<Pedido?> GetById(Guid id);
         Task Add(Pedido pedido);
         Task Update(Pedido pedido);

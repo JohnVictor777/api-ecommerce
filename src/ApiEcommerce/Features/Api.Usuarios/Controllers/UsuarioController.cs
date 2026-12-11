@@ -1,17 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
-using ApiEcommerce.Services;
 using ApiEcommerce.DTOs;
 using ApiEcommerce.Features.Api.Usuarios.DTOs.Update;
-using System.Security.Claims;
-using ApiEcommerce.Shared;
-using Microsoft.AspNetCore.Authorization;
 using ApiEcommerce.Features.Api.Usuarios.Services;
+using ApiEcommerce.Shared;
+using ApiEcommerce.Shared.Extensions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ApiEcommerce.Controllers
 {
@@ -29,16 +23,16 @@ namespace ApiEcommerce.Controllers
 
         [Authorize(Roles = Roles.Admin)]
         [HttpGet]
-        public async Task<IActionResult> Get()
+        public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
-            var usuarios = await _service.GetAll();
+            var usuarios = await _service.GetAll(page, pageSize);
             return Ok(usuarios);
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(Guid id)
         {
-            if (!PodeAcessar(id))
+            if (!User.CanAccessUser(id))
                 return Forbid();
 
             var usuario = await _service.GetById(id);
@@ -49,6 +43,7 @@ namespace ApiEcommerce.Controllers
         }
 
         [AllowAnonymous]
+        [EnableRateLimiting("auth")]
         [HttpPost]
         public async Task<IActionResult> Create(UsuarioCreateDTO dto)
         {
@@ -56,11 +51,10 @@ namespace ApiEcommerce.Controllers
             return CreatedAtAction(nameof(GetById), new { id = usuario.Id }, usuario);
         }
 
-
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(Guid id, UsuarioUpdateDTO dto)
         {
-            if (!PodeAcessar(id))
+            if (!User.CanAccessUser(id))
                 return Forbid();
 
             await _service.Update(id, dto);
@@ -70,18 +64,11 @@ namespace ApiEcommerce.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(Guid id)
         {
-            if (!PodeAcessar(id))
+            if (!User.CanAccessUser(id))
                 return Forbid();
 
             await _service.Delete(id);
             return NoContent();
-        }
-
-        // Um usuário só acessa o próprio cadastro; administradores acessam qualquer um.
-        private bool PodeAcessar(Guid usuarioId)
-        {
-            return User.IsInRole(Roles.Admin)
-                || User.FindFirstValue(ClaimTypes.NameIdentifier) == usuarioId.ToString();
         }
     }
 }

@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: postgres_db_prod
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-api_ecommerce}
+      - POSTGRES_USER=${POSTGRES_USER:?Defina POSTGRES_USER no ambiente}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente}
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB:-api_ecommerce}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - ecommerce-network
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: api_ecommerce_prod
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Host=db;Port=5432;Database=${POSTGRES_DB:-api_ecommerce};Username=${POSTGRES_USER:?Defina POSTGRES_USER no ambiente};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ambiente};
+      - Database__AutoMigrateOnStartup=${Database__AutoMigrateOnStartup:-true}
+      - Jwt__Key=${Jwt__Key:-${JWT_KEY:?Defina Jwt__Key no ambiente}}
+      - Jwt__Issuer=${Jwt__Issuer:-${JWT_ISSUER:?Defina Jwt__Issuer no ambiente}}
+      - Jwt__Audience=${Jwt__Audience:-${JWT_AUDIENCE:?Defina Jwt__Audience no ambiente}}
+      - Jwt__ExpireMinutes=${Jwt__ExpireMinutes:-${JWT_EXPIRE_MINUTES:-60}}
+      - Admin__Email=${Admin__Email:-${ADMIN_EMAIL:-}}
+      - Admin__Password=${Admin__Password:-${ADMIN_PASSWORD:-}}
+      - Cors__AllowedOrigins=${Cors__AllowedOrigins:-}
+    # Vincula apenas em loopback para exigir reverse proxy TLS (Nginx/Caddy/Traefik) na frente em produção
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - api_logs_prod:/app/logs
+    networks:
+      - ecommerce-network
+
+volumes:
+  postgres_data_prod:
+  api_logs_prod:
+
+networks:
+  ecommerce-network:
+    driver: bridge

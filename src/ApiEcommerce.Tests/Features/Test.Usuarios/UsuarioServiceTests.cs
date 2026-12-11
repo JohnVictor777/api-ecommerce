@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
 using ApiEcommerce.Features.Api.Usuarios.DTOs.Update;
 using ApiEcommerce.Features.Api.Usuarios.Repositories;
@@ -17,8 +13,6 @@ namespace ApiEcommerce.Tests.Features.Usuarios
     public class UsuarioServiceTests
     {
         private readonly Mock<IUsuarioRepository> _repoMock;
-
-
         private readonly IUsuarioService _service;
 
         public UsuarioServiceTests()
@@ -28,7 +22,7 @@ namespace ApiEcommerce.Tests.Features.Usuarios
         }
 
         [Fact]
-        public async Task GetAll_DeveRetornarListaDeUsuarios()
+        public async Task GetAll_DeveRetornarListaPaginadaDeUsuarios()
         {
             // Arrange
             var usuarios = new List<Usuario>
@@ -37,29 +31,34 @@ namespace ApiEcommerce.Tests.Features.Usuarios
                 new() { Id = Guid.NewGuid(), Nome = "Jane Smith", Email = "jane.smith@example.com" }
             };
 
-            _repoMock.Setup(r => r.GetAll()).ReturnsAsync(usuarios);
+            _repoMock.Setup(r => r.GetAll(1, 20)).ReturnsAsync((usuarios, usuarios.Count));
 
             // Act
             var resultado = await _service.GetAll();
 
             // Assert
             Assert.NotNull(resultado);
-            Assert.Equal(2, resultado.Count);
-            Assert.Contains(resultado, p => p.Nome == "John Doe");
+            Assert.Equal(2, resultado.Items.Count);
+            Assert.Equal(2, resultado.TotalCount);
+            Assert.Contains(resultado.Items, p => p.Nome == "John Doe");
         }
 
         [Fact]
-        public async Task Create_DeveGerarNovoId()
+        public async Task Create_DeveGerarNovoIdENormalizarEmail()
         {
             // Arrange
             Usuario? usuarioCriado = null;
 
             _repoMock.Setup(r => r.Add(It.IsAny<Usuario>()))
-
                      .Callback<Usuario>(u => usuarioCriado = u)
                      .Returns(Task.CompletedTask);
 
-            var dto = new UsuarioCreateDTO { Nome = "John Doe", Email = "john.doe@example.com", Senha = "segredo123" };
+            var dto = new UsuarioCreateDTO
+            {
+                Nome = "John Doe",
+                Email = "  John.Doe@Example.COM ",
+                Senha = "segredo123"
+            };
 
             // Act
             await _service.Create(dto);
@@ -67,6 +66,7 @@ namespace ApiEcommerce.Tests.Features.Usuarios
             // Assert
             Assert.NotNull(usuarioCriado);
             Assert.NotEqual(Guid.Empty, usuarioCriado.Id);
+            Assert.Equal("john.doe@example.com", usuarioCriado.Email);
         }
 
         [Fact]
@@ -79,7 +79,7 @@ namespace ApiEcommerce.Tests.Features.Usuarios
             _repoMock.Setup(r => r.GetById(id)).ReturnsAsync(usuario);
             _repoMock.Setup(r => r.Update(It.IsAny<Usuario>())).Returns(Task.CompletedTask);
 
-            var dto = new UsuarioUpdateDTO { Nome = "  Novo Nome  ", Email = "new.email@example.com" };
+            var dto = new UsuarioUpdateDTO { Nome = "  Novo Nome  ", Email = "New.Email@Example.com" };
 
             // Act
             await _service.Update(id, dto);
@@ -94,11 +94,11 @@ namespace ApiEcommerce.Tests.Features.Usuarios
         [Fact]
         public async Task Delete_UsuarioInexistente_DeveLancarNotFoundException()
         {
-            // Arrange 
+            // Arrange
             _repoMock.Setup(r => r.GetById(It.IsAny<Guid>()))
                      .ReturnsAsync((Usuario?)null);
 
-            // Act
+            // Act + Assert
             await Assert.ThrowsAsync<NotFoundException>(
                 () => _service.Delete(Guid.NewGuid())
             );

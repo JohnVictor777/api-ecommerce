@@ -1,14 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
 using ApiEcommerce.Features.Api.Carrinhos.DTOs.Update;
 using ApiEcommerce.Features.Api.Carrinhos.Services;
+using ApiEcommerce.Shared.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 
 namespace ApiEcommerce.Controllers
 {
@@ -25,37 +20,38 @@ namespace ApiEcommerce.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Get()
+        public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
-            var carrinhos = await _service.GetAll();
+            Guid? filtroUsuario = User.IsAdmin() ? null : User.GetRequiredUserId();
+            var carrinhos = await _service.GetAll(filtroUsuario, page, pageSize);
             return Ok(carrinhos);
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(Guid id)
         {
-            var carrinho = await _service.GetById(id);
+            var carrinho = await _service.GetById(id, User.GetRequiredUserId(), User.IsAdmin());
             return Ok(carrinho);
         }
 
         [HttpPost]
         public async Task<IActionResult> Post([FromBody] CarrinhoCreateDTO dto)
         {
-            await _service.Create(dto);
-            return Created("", dto);
+            var criado = await _service.Create(User.GetRequiredUserId(), dto);
+            return CreatedAtAction(nameof(GetById), new { id = criado.Id }, criado);
         }
 
         [HttpPut("{id}")]
         public async Task<IActionResult> Put(Guid id, [FromBody] CarrinhoUpdateDTO dto)
         {
-            await _service.Update(id, dto);
+            await _service.Update(id, User.GetRequiredUserId(), User.IsAdmin(), dto);
             return NoContent();
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(Guid id)
         {
-            await _service.Delete(id);
+            await _service.Delete(id, User.GetRequiredUserId(), User.IsAdmin());
             return NoContent();
         }
     }

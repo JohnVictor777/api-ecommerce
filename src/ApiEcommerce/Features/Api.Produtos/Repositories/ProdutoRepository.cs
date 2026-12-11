@@ -1,10 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.Data;
 using ApiEcommerce.Features.Api.Produtos.Repositories;
 using ApiEcommerce.Models;
+using ApiEcommerce.Shared.Exceptions;
+using ApiEcommerce.Shared.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace ApiEcommerce.Repositories
@@ -18,15 +16,24 @@ namespace ApiEcommerce.Repositories
             _context = context;
         }
 
-        public async Task<List<Produto>> GetAll()
+        public async Task<(List<Produto> Items, int TotalCount)> GetAll(int page = 1, int pageSize = 20)
         {
-            return await _context.Produtos.AsNoTracking().ToListAsync();
+            var (normalizedPage, normalizedSize) = PagedResult<Produto>.Normalize(page, pageSize);
+            var query = _context.Produtos.AsNoTracking();
+
+            var totalCount = await query.CountAsync();
+            var items = await query
+                .OrderBy(p => p.Nome)
+                .Skip((normalizedPage - 1) * normalizedSize)
+                .Take(normalizedSize)
+                .ToListAsync();
+
+            return (items, totalCount);
         }
 
         public async Task<Produto?> GetById(Guid id)
         {
-            return await _context
-                .Produtos.FirstOrDefaultAsync(p => p.Id == id);
+            return await _context.Produtos.FirstOrDefaultAsync(p => p.Id == id);
         }
 
         public async Task Add(Produto produto)
@@ -44,14 +51,11 @@ namespace ApiEcommerce.Repositories
         public async Task Delete(Guid id)
         {
             var produto = await _context.Produtos.FindAsync(id);
-
             if (produto == null)
-            {
-                throw new Exception("Produto não encontrado");
-            }
+                throw new NotFoundException("Produto não encontrado");
+
             _context.Produtos.Remove(produto);
             await _context.SaveChangesAsync();
         }
-
     }
 }

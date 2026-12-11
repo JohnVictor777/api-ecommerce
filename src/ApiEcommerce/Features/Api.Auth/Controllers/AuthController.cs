@@ -1,6 +1,7 @@
 using ApiEcommerce.Features.Api.Auth.DTOs;
 using ApiEcommerce.Features.Api.Auth.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ApiEcommerce.Features.Api.Auth.Controllers
 {
@@ -12,6 +13,7 @@ namespace ApiEcommerce.Features.Api.Auth.Controllers
         private readonly IAuthService _authService;
         public AuthController(IAuthService authService) => _authService = authService;
 
+        [EnableRateLimiting("auth")]
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginDTO dto)
         {

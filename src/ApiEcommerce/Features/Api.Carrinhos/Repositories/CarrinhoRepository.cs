@@ -1,13 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using ApiEcommerce.Shared.Exceptions;
 using ApiEcommerce.Data;
-using ApiEcommerce.Models;
-using Microsoft.EntityFrameworkCore;
 using ApiEcommerce.Features.Api.Carrinhos.Repositories;
-
+using ApiEcommerce.Models;
+using ApiEcommerce.Shared.Exceptions;
+using ApiEcommerce.Shared.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace ApiEcommerce.Repositories
 {
@@ -19,13 +15,29 @@ namespace ApiEcommerce.Repositories
         {
             _context = context;
         }
-        public async Task<List<Carrinho>> GetAll()
+
+        public async Task<(List<Carrinho> Items, int TotalCount)> GetAll(int page = 1, int pageSize = 20, Guid? usuarioId = null)
         {
-            return await _context.Carrinhos
+            var (normalizedPage, normalizedSize) = PagedResult<Carrinho>.Normalize(page, pageSize);
+
+            IQueryable<Carrinho> query = _context.Carrinhos
                 .Include(c => c.Itens)
                 .ThenInclude(i => i.Produto)
-                .AsNoTracking()
+                .AsNoTracking();
+
+            if (usuarioId.HasValue)
+            {
+                query = query.Where(c => c.UsuarioId == usuarioId.Value);
+            }
+
+            var totalCount = await query.CountAsync();
+            var items = await query
+                .OrderBy(c => c.Id)
+                .Skip((normalizedPage - 1) * normalizedSize)
+                .Take(normalizedSize)
                 .ToListAsync();
+
+            return (items, totalCount);
         }
 
         public async Task<Carrinho?> GetById(Guid id, bool asNoTracking = true)
@@ -39,9 +51,21 @@ namespace ApiEcommerce.Repositories
                 query = query.AsNoTracking();
             }
 
-            var carrinho = await query.FirstOrDefaultAsync(c => c.Id == id);
+            return await query.FirstOrDefaultAsync(c => c.Id == id);
+        }
 
-            return carrinho;
+        public async Task<Carrinho?> GetByUsuarioId(Guid usuarioId, bool asNoTracking = true)
+        {
+            IQueryable<Carrinho> query = _context.Carrinhos
+                .Include(c => c.Itens)
+                .ThenInclude(i => i.Produto);
+
+            if (asNoTracking)
+            {
+                query = query.AsNoTracking();
+            }
+
+            return await query.FirstOrDefaultAsync(c => c.UsuarioId == usuarioId);
         }
 
         public async Task Add(Carrinho carrinho)
@@ -65,7 +89,6 @@ namespace ApiEcommerce.Repositories
         public async Task Delete(Guid id)
         {
             var carrinho = await _context.Carrinhos.FindAsync(id);
-
             if (carrinho == null)
                 throw new NotFoundException("Carrinho não encontrado");
 

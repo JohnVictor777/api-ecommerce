@@ -1,12 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net;
-using System.Threading.Tasks;
 using ApiEcommerce.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
 
 namespace ApiEcommerce.Shared.Middlewares
 {
@@ -34,7 +28,6 @@ namespace ApiEcommerce.Shared.Middlewares
             }
         }
 
-        // Método para lidar com exceções e retornar respostas JSON apropriadas com base no tipo de exceção
         private static Task HandleExceptionAsync(HttpContext context, Exception exception)
         {
             context.Response.ContentType = "application/json";
@@ -54,12 +47,25 @@ namespace ApiEcommerce.Shared.Middlewares
                     message = validationException.Message;
                     detail = validationException.Message;
                     break;
-                case DbUpdateConcurrencyException concurrencyException:
+                case ForbiddenException forbiddenException:
+                    statusCode = HttpStatusCode.Forbidden;
+                    message = forbiddenException.Message;
+                    detail = forbiddenException.Message;
+                    break;
+                case UnauthorizedAccessException unauthorizedException:
+                    statusCode = HttpStatusCode.Unauthorized;
+                    message = unauthorizedException.Message;
+                    detail = unauthorizedException.Message;
+                    break;
+                case DbUpdateConcurrencyException:
                     statusCode = HttpStatusCode.Conflict;
                     message = "Conflito de dados";
                     detail = "O registro que você tentou atualizar foi modificado ou excluído por outro usuário. Por favor, tente novamente.";
                     break;
-                default:
+                case DbUpdateException:
+                    statusCode = HttpStatusCode.Conflict;
+                    message = "Conflito ao persistir dados";
+                    detail = "Não foi possível concluir a operação devido a uma restrição de integridade dos dados.";
                     break;
             }
 
@@ -67,8 +73,8 @@ namespace ApiEcommerce.Shared.Middlewares
 
             var response = new
             {
-                message = message,
-                detail = detail
+                message,
+                detail
             };
 
             return context.Response.WriteAsJsonAsync(response);

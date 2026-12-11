@@ -1,0 +1,36 @@
+databases:
+  - name: api-ecommerce-db
+    plan: free
+    databaseName: api_ecommerce
+    user: api_ecommerce
+
+services:
+  - type: web
+    name: api-ecommerce
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: api-ecommerce-db
+          property: connectionString
+      - key: Database__AutoMigrateOnStartup
+        value: "true"
+      - key: Jwt__Key
+        generateValue: true
+      - key: Jwt__Issuer
+        value: ApiEcommerce
+      - key: Jwt__Audience
+        value: ApiEcommerce
+      - key: Jwt__ExpireMinutes
+        value: "60"
+      - key: Cors__AllowedOrigins
+        sync: false
+      - key: Admin__Email
+        sync: false
+      - key: Admin__Password
+        sync: false

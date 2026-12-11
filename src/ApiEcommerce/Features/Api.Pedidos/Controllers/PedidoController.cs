@@ -1,14 +1,10 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
 using ApiEcommerce.Features.Api.Pedidos.DTOs.Update;
 using ApiEcommerce.Features.Api.Pedidos.Services;
+using ApiEcommerce.Shared;
+using ApiEcommerce.Shared.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 
 namespace ApiEcommerce.Controllers
 {
@@ -25,16 +21,17 @@ namespace ApiEcommerce.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Get()
+        public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
-            var pedidos = await _service.GetAll();
+            Guid? filtroUsuario = User.IsAdmin() ? null : User.GetRequiredUserId();
+            var pedidos = await _service.GetAll(filtroUsuario, page, pageSize);
             return Ok(pedidos);
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(Guid id)
         {
-            var pedido = await _service.GetById(id);
+            var pedido = await _service.GetById(id, User.GetRequiredUserId(), User.IsAdmin());
             if (pedido == null)
                 return NotFound();
 
@@ -44,10 +41,25 @@ namespace ApiEcommerce.Controllers
         [HttpPost]
         public async Task<IActionResult> Post([FromBody] PedidoCreateDTO dto)
         {
-            await _service.Create(dto);
-            return Created();
+            var criado = await _service.Create(User.GetRequiredUserId(), dto);
+            return CreatedAtAction(nameof(GetById), new { id = criado.Id }, criado);
         }
 
+        [HttpPost("checkout")]
+        public async Task<IActionResult> Checkout()
+        {
+            var criado = await _service.CheckoutFromCarrinho(User.GetRequiredUserId());
+            return CreatedAtAction(nameof(GetById), new { id = criado.Id }, criado);
+        }
+
+        [HttpPost("{id}/cancelar")]
+        public async Task<IActionResult> Cancelar(Guid id)
+        {
+            await _service.Cancelar(id, User.GetRequiredUserId(), User.IsAdmin());
+            return NoContent();
+        }
+
+        [Authorize(Roles = Roles.Admin)]
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(Guid id, [FromBody] PedidoUpdateDTO dto)
         {
@@ -55,6 +67,7 @@ namespace ApiEcommerce.Controllers
             return NoContent();
         }
 
+        [Authorize(Roles = Roles.Admin)]
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(Guid id)
         {

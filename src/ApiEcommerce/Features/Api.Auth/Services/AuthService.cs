@@ -16,7 +16,8 @@ namespace ApiEcommerce.Features.Api.Auth.Services
 
         public async Task<string?> Login(LoginDTO dto)
         {
-            var usuario = await _usuarioRepository.GetByEmail(dto.Email.Trim());
+            var email = dto.Email.Trim().ToLowerInvariant();
+            var usuario = await _usuarioRepository.GetByEmail(email);
 
             if (usuario == null || !SenhaConfere(dto.Senha, usuario.Senha))
                 return null;

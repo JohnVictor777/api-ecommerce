@@ -7,11 +7,11 @@ namespace ApiEcommerce.Data
 {
     public static class AdminSeeder
     {
-        // Cria o usuário administrador definido em Admin:Email / Admin:Senha, caso ainda não exista.
+        // Cria o usuário administrador definido em Admin:Email e Admin:Password (ou Admin:Senha), caso ainda não exista.
         public static async Task SeedAdminAsync(this IServiceProvider services, IConfiguration configuration)
         {
-            var email = configuration["Admin:Email"]?.Trim();
-            var senha = configuration["Admin:Senha"];
+            var email = configuration["Admin:Email"]?.Trim().ToLowerInvariant();
+            var senha = configuration["Admin:Password"] ?? configuration["Admin:Senha"];
 
             if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(senha))
                 return;

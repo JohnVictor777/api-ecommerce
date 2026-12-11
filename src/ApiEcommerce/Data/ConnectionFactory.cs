@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.Models;
 using ApiEcommerce.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -15,15 +11,14 @@ namespace ApiEcommerce.Data
         }
 
         // Define os DbSet para cada entidade do seu modelo
-        public DbSet<Models.Usuario> Usuarios { get; set; }
-        public DbSet<Models.Produto> Produtos { get; set; }
-        public DbSet<Models.Pedido> Pedidos { get; set; }
-        public DbSet<Models.ItemPedido> ItensPedido { get; set; }
-        public DbSet<Models.Carrinho> Carrinhos { get; set; }
-        public DbSet<Models.ItemCarrinho> ItensCarrinho { get; set; }
-        public DbSet<Models.Pagamento> Pagamentos { get; set; }
+        public DbSet<Usuario> Usuarios { get; set; }
+        public DbSet<Produto> Produtos { get; set; }
+        public DbSet<Pedido> Pedidos { get; set; }
+        public DbSet<ItemPedido> ItensPedido { get; set; }
+        public DbSet<Carrinho> Carrinhos { get; set; }
+        public DbSet<ItemCarrinho> ItensCarrinho { get; set; }
+        public DbSet<Pagamento> Pagamentos { get; set; }
 
-        // Configurações adicionais do modelo
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -39,8 +34,17 @@ namespace ApiEcommerce.Data
                 .Property(p => p.Preco)
                 .HasPrecision(18, 2);
 
-            modelBuilder.Entity<Pedido>()
-                .Property(p => p.Total)
+            modelBuilder.Entity<Pedido>(pedido =>
+            {
+                pedido.Property(p => p.Total).HasPrecision(18, 2);
+                pedido.HasOne(p => p.Usuario)
+                    .WithMany()
+                    .HasForeignKey(p => p.UsuarioId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<ItemPedido>()
+                .Property(i => i.PrecoUnitario)
                 .HasPrecision(18, 2);
 
             modelBuilder.Entity<Pagamento>()
@@ -51,6 +55,5 @@ namespace ApiEcommerce.Data
                 .Property(i => i.PrecoUnitario)
                 .HasPrecision(18, 2);
         }
-
     }
 }

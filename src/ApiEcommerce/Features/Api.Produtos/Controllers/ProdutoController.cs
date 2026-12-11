@@ -1,16 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
 using ApiEcommerce.Features.Api.Produtos.DTOs.Update;
-using ApiEcommerce.Services;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using ApiEcommerce.Features.Api.Produtos.Services;
 using ApiEcommerce.Shared;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace ApiEcommerce.Controllers
 {
@@ -26,9 +19,9 @@ namespace ApiEcommerce.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Get()
+        public async Task<IActionResult> Get([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
         {
-            var produtos = await _service.GetAll();
+            var produtos = await _service.GetAll(page, pageSize);
             return Ok(produtos);
         }
 
@@ -46,8 +39,8 @@ namespace ApiEcommerce.Controllers
         [HttpPost]
         public async Task<IActionResult> Create(ProdutoCreateDTO dto)
         {
-            await _service.Create(dto);
-            return Created("", dto);
+            var produto = await _service.Create(dto);
+            return CreatedAtAction(nameof(GetById), new { id = produto.Id }, produto);
         }
 
         [Authorize(Roles = Roles.Admin)]

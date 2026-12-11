@@ -1,106 +1,81 @@
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using ApiEcommerce.DTOs;
-using ApiEcommerce.Repositories;
-using Microsoft.EntityFrameworkCore;
-using ApiEcommerce.Models;
+using ApiEcommerce.Features.Api.Carrinhos.Repositories;
 using ApiEcommerce.Features.Api.Pedidos.DTOs.Update;
-using static ApiEcommerce.Models.Enum;
-using ApiEcommerce.Shared.Exceptions;
-using ApiEcommerce.Features.Api.Pedidos.Services;
 using ApiEcommerce.Features.Api.Pedidos.Repositories;
+using ApiEcommerce.Features.Api.Pedidos.Services;
 using ApiEcommerce.Features.Api.Produtos.Repositories;
+using ApiEcommerce.Features.Api.Usuarios.Repositories;
+using ApiEcommerce.Models;
+using ApiEcommerce.Shared.Exceptions;
+using ApiEcommerce.Shared.Models;
+using static ApiEcommerce.Models.Enum;
 
 namespace ApiEcommerce.Services
 {
     public class PedidoService : IPedidoService
     {
         private readonly IPedidoRepository _repository;
-        private readonly IProdutoRepository _produtoRepositorie;
+        private readonly IProdutoRepository _produtoRepository;
+        private readonly IUsuarioRepository _usuarioRepository;
+        private readonly ICarrinhoRepository _carrinhoRepository;
 
-        public PedidoService(IPedidoRepository repository, IProdutoRepository produtoRepositorie)
+        public PedidoService(
+            IPedidoRepository repository,
+            IProdutoRepository produtoRepository,
+            IUsuarioRepository usuarioRepository,
+            ICarrinhoRepository carrinhoRepository)
         {
             _repository = repository;
-            _produtoRepositorie = produtoRepositorie;
+            _produtoRepository = produtoRepository;
+            _usuarioRepository = usuarioRepository;
+            _carrinhoRepository = carrinhoRepository;
         }
 
-        public async Task<List<PedidoResponseDTO>> GetAll()
+        public async Task<PagedResult<PedidoResponseDTO>> GetAll(Guid? usuarioId = null, int page = 1, int pageSize = 20)
         {
-            var pedidos = await _repository.GetAll();
+            var (normalizedPage, normalizedSize) = PagedResult<PedidoResponseDTO>.Normalize(page, pageSize);
+            var (pedidos, totalCount) = await _repository.GetAll(normalizedPage, normalizedSize, usuarioId);
 
-            return pedidos.Select(p => new PedidoResponseDTO
+            return new PagedResult<PedidoResponseDTO>
             {
-                Id = p.Id,
-                DataPedido = p.DataPedido,
-                Total = p.Total,
-                Status = p.Status,
-
-                Itens = p.Itens.Select(i => new ItemPedidoResponseDTO
-                {
-                    ProdutoNome = i.Produto?.Nome ?? "Produto removido",
-                    Quantidade = i.Quantidade,
-                    PrecoUnitario = i.PrecoUnitario,
-                    ValorTotal = i.Quantidade * i.PrecoUnitario
-                }).ToList()
-
-            }).ToList();
+                Items = pedidos.Select(p => ToDTO(p)).ToList(),
+                Page = normalizedPage,
+                PageSize = normalizedSize,
+                TotalCount = totalCount
+            };
         }
 
-        public async Task<PedidoResponseDTO?> GetById(Guid id)
+        public async Task<PedidoResponseDTO?> GetById(Guid id, Guid currentUserId, bool isAdmin)
         {
             var pedido = await _repository.GetById(id);
-
             if (pedido == null)
                 return null;
 
-            return new PedidoResponseDTO
-            {
-                Id = pedido.Id,
-                DataPedido = pedido.DataPedido,
-                Total = pedido.Total,
-                Status = pedido.Status,
+            GarantirAcesso(pedido, currentUserId, isAdmin);
 
-                Itens = pedido.Itens.Select(i => new ItemPedidoResponseDTO
-                {
-                    ProdutoNome = i.Produto?.Nome ?? "Produto removido",
-                    Quantidade = i.Quantidade,
-                    PrecoUnitario = i.PrecoUnitario,
-                    ValorTotal = i.Quantidade * i.PrecoUnitario
-                }).ToList()
-            };
+            return ToDTO(pedido);
         }
 
-        public async Task Create(PedidoCreateDTO dto)
+        public async Task<PedidoResponseDTO> Create(Guid usuarioId, PedidoCreateDTO dto)
         {
-            var itens = new List<Models.ItemPedido>();
+            return await CriarPedidoInterno(
+                usuarioId,
+                dto.Itens.Select(i => (i.ProdutoId, i.Quantidade)));
+        }
 
-            foreach (var itemDto in dto.Itens)
-            {
-                var produto = await _produtoRepositorie.GetById(itemDto.ProdutoId);
+        public async Task<PedidoResponseDTO> CheckoutFromCarrinho(Guid usuarioId)
+        {
+            var carrinho = await _carrinhoRepository.GetByUsuarioId(usuarioId);
+            if (carrinho == null || carrinho.Itens.Count == 0)
+                throw new NotFoundException("Carrinho não encontrado ou vazio.");
 
-                if (produto == null)
-                    throw new NotFoundException("Produto não encontrado");
+            var pedido = await CriarPedidoInterno(
+                usuarioId,
+                carrinho.Itens.Select(i => (i.ProdutoId, i.Quantidade)));
 
-                itens.Add(new ItemPedido
-                {
-                    Id = Guid.NewGuid(),
-                    ProdutoId = produto.Id,
-                    Quantidade = itemDto.Quantidade,
-                    PrecoUnitario = produto.Preco
-                });
-            }
+            await _carrinhoRepository.Delete(carrinho.Id);
 
-            var pedido = new Pedido
-            {
-                Id = Guid.NewGuid(),
-                DataPedido = DateTime.UtcNow,
-                Status = Models.Enum.StatusPedido.Pendente,
-                Itens = itens,
-                Total = itens.Sum(i => i.Quantidade * i.PrecoUnitario)
-            };
-
-            await _repository.Add(pedido);
+            return pedido;
         }
 
         public async Task Update(Guid id, PedidoUpdateDTO dto)
@@ -110,18 +85,152 @@ namespace ApiEcommerce.Services
                 throw new NotFoundException("Pedido não encontrado");
 
             if (!System.Enum.IsDefined(typeof(StatusPedido), dto.Status))
-            {
                 throw new ValidationException("Status inválido");
-            }
+
+            if (pedido.Status == StatusPedido.Cancelado && dto.Status != StatusPedido.Cancelado)
+                throw new ValidationException("Não é possível alterar o status de um pedido já cancelado.");
+
+            if (pedido.Status != StatusPedido.Cancelado && dto.Status == StatusPedido.Cancelado)
+                await RestaurarEstoque(pedido.Itens);
 
             pedido.Status = dto.Status;
             await _repository.Update(pedido);
         }
 
+        public async Task Cancelar(Guid id, Guid currentUserId, bool isAdmin)
+        {
+            var pedido = await _repository.GetById(id);
+            if (pedido == null)
+                throw new NotFoundException("Pedido não encontrado");
+
+            GarantirAcesso(pedido, currentUserId, isAdmin);
+
+            if (pedido.Status == StatusPedido.Cancelado)
+                throw new ValidationException("O pedido já está cancelado.");
+
+            if (pedido.Status == StatusPedido.Entregue)
+                throw new ValidationException("Não é possível cancelar um pedido já entregue.");
+
+            if (!isAdmin && pedido.Status != StatusPedido.Pendente)
+                throw new ValidationException("Apenas pedidos pendentes podem ser cancelados pelo cliente.");
+
+            await RestaurarEstoque(pedido.Itens);
+            pedido.Status = StatusPedido.Cancelado;
+            await _repository.Update(pedido);
+        }
+
         public async Task Delete(Guid id)
         {
+            var pedido = await _repository.GetById(id);
+            if (pedido == null)
+                throw new NotFoundException("Pedido não encontrado");
+
+            if (pedido.Status != StatusPedido.Cancelado && pedido.Status != StatusPedido.Entregue)
+                await RestaurarEstoque(pedido.Itens);
+
             await _repository.Delete(id);
         }
 
+        private async Task<PedidoResponseDTO> CriarPedidoInterno(
+            Guid usuarioId,
+            IEnumerable<(Guid ProdutoId, int Quantidade)> itensEntrada)
+        {
+            var usuario = await _usuarioRepository.GetById(usuarioId);
+            if (usuario == null)
+                throw new NotFoundException("Usuário não encontrado");
+
+            var itensAgrupados = itensEntrada
+                .GroupBy(i => i.ProdutoId)
+                .Select(g => (ProdutoId: g.Key, Quantidade: g.Sum(x => x.Quantidade)))
+                .ToList();
+
+            if (itensAgrupados.Count == 0)
+                throw new ValidationException("O pedido deve conter pelo menos um item.");
+
+            // Valida todos os produtos e estoques antes de efetuar qualquer baixa
+            var produtosValidados = new List<(Produto Produto, int Quantidade)>();
+            foreach (var (produtoId, quantidade) in itensAgrupados)
+            {
+                var produto = await _produtoRepository.GetById(produtoId);
+                if (produto == null)
+                    throw new NotFoundException("Produto não encontrado");
+
+                if (produto.Estoque < quantidade)
+                    throw new ValidationException($"Estoque insuficiente para o produto '{produto.Nome}'. Disponível: {produto.Estoque}.");
+
+                produtosValidados.Add((produto, quantidade));
+            }
+
+            var pedidoId = Guid.NewGuid();
+            var itens = new List<ItemPedido>();
+            var nomesProdutos = new Dictionary<Guid, string>();
+
+            foreach (var (produto, quantidade) in produtosValidados)
+            {
+                produto.Estoque -= quantidade;
+                await _produtoRepository.Update(produto);
+
+                nomesProdutos[produto.Id] = produto.Nome;
+
+                itens.Add(new ItemPedido
+                {
+                    Id = Guid.NewGuid(),
+                    PedidoId = pedidoId,
+                    ProdutoId = produto.Id,
+                    Quantidade = quantidade,
+                    PrecoUnitario = produto.Preco
+                });
+            }
+
+            var pedido = new Pedido
+            {
+                Id = pedidoId,
+                UsuarioId = usuarioId,
+                DataPedido = DateTime.UtcNow,
+                Status = StatusPedido.Pendente,
+                Itens = itens,
+                Total = itens.Sum(i => i.Quantidade * i.PrecoUnitario)
+            };
+
+            await _repository.Add(pedido);
+
+            return ToDTO(pedido, nomesProdutos);
+        }
+
+        private async Task RestaurarEstoque(IEnumerable<ItemPedido> itens)
+        {
+            foreach (var item in itens)
+            {
+                var produto = await _produtoRepository.GetById(item.ProdutoId);
+                if (produto == null)
+                    continue;
+
+                produto.Estoque += item.Quantidade;
+                await _produtoRepository.Update(produto);
+            }
+        }
+
+        private static void GarantirAcesso(Pedido pedido, Guid currentUserId, bool isAdmin)
+        {
+            if (!isAdmin && pedido.UsuarioId != currentUserId)
+                throw new ForbiddenException("Você não tem permissão para acessar este pedido.");
+        }
+
+        private static PedidoResponseDTO ToDTO(Pedido p, IReadOnlyDictionary<Guid, string>? nomesProdutos = null) => new()
+        {
+            Id = p.Id,
+            UsuarioId = p.UsuarioId,
+            DataPedido = p.DataPedido,
+            Total = p.Total,
+            Status = p.Status,
+            Itens = p.Itens.Select(i => new ItemPedidoResponseDTO
+            {
+                ProdutoNome = i.Produto?.Nome
+                    ?? (nomesProdutos != null && nomesProdutos.TryGetValue(i.ProdutoId, out var nome) ? nome : "Produto removido"),
+                Quantidade = i.Quantidade,
+                PrecoUnitario = i.PrecoUnitario,
+                ValorTotal = i.Quantidade * i.PrecoUnitario
+            }).ToList()
+        };
     }
 }
